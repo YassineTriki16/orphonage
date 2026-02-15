@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - Adoption Platform</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+</head>
+
+<body>
+    <div class="navbar">
+        <div class="nav-content">
+            <h1>⚙️ Admin Dashboard</h1>
+            <div>
+                <span id="userEmail"></span>
+                <button onclick="handleLogout()" class="btn-secondary">Logout</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="container">
+        <div id="message" class="message"></div>
+
+        <div class="tabs">
+            <button class="tab-btn active" onclick="showTab('families')">Families</button>
+            <button class="tab-btn" onclick="showTab('children')">Children</button>
+            <button class="tab-btn" onclick="showTab('applications')">Applications</button>
+            <button class="tab-btn" onclick="showTab('audit')">Audit Log</button>
+        </div>
+
+        <!-- Families Tab -->
+        <div id="familiesTab" class="tab-content active">
+            <div class="card">
+                <h2>Family Verification</h2>
+                <div id="familiesList"></div>
+            </div>
+        </div>
+
+        <!-- Children Tab -->
+        <div id="childrenTab" class="tab-content">
+            <div class="card">
+                <h2>Child Profiles</h2>
+                <button onclick="showCreateChildForm()" class="btn-primary">+ Create New Child Profile</button>
+
+                <div id="createChildForm" class="form-section" style="display: none; margin-top: 20px;">
+                    <h3>New Child Profile</h3>
+                    <form onsubmit="handleCreateChild(event)">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Display Name *</label>
+                                <input type="text" id="childName" required>
+                            </div>
+                            <div class="form-group">
+                                <label>Age *</label>
+                                <input type="number" id="childAge" min="0" max="18" required>
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Region</label>
+                                <input type="text" id="childRegion">
+                            </div>
+                            <div class="form-group">
+                                <label>Urgency</label>
+                                <select id="childUrgency">
+                                    <option value="LOW">Low</option>
+                                    <option value="MEDIUM" selected>Medium</option>
+                                    <option value="HIGH">High</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Needs Tags (comma-separated)</label>
+                            <input type="text" id="childNeeds"
+                                placeholder="e.g., medical support, trauma-informed care">
+                        </div>
+                        <div class="form-group">
+                            <label>Preferences</label>
+                            <textarea id="childPreferences" rows="2"></textarea>
+                        </div>
+                        <div class="button-group">
+                            <button type="submit" class="btn-success">Create Profile</button>
+                            <button type="button" onclick="hideCreateChildForm()" class="btn-secondary">Cancel</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div id="childrenList" style="margin-top: 20px;"></div>
+            </div>
+        </div>
+
+        <!-- Applications Tab -->
+        <div id="applicationsTab" class="tab-content">
+            <div class="card">
+                <h2>Adoption Applications</h2>
+                <div id="applicationsList"></div>
+            </div>
+        </div>
+
+        <!-- Audit Log Tab -->
+        <div id="auditTab" class="tab-content">
+            <div class="card">
+                <h2>Audit Log</h2>
+                <div id="auditList"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Family Detail Modal -->
+    <div id="familyModal" class="modal">
+        <div class="modal-content">
+            <span class="close" onclick="closeFamilyModal()">&times;</span>
+            <h2>Family Details</h2>
+            <div id="familyDetails"></div>
+
+            <div class="verification-section">
+                <h3>Verification Decision</h3>
+                <form onsubmit="handleVerification(event)">
+                    <div class="form-group">
+                        <label>Status</label>
+                        <select id="verificationStatus" required>
+                            <option value="UNDER_REVIEW">Under Review</option>
+                            <option value="VERIFIED">Verified</option>
+                            <option value="REJECTED">Rejected</option>
+                            <option value="SUSPENDED">Suspended</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Notes</label>
+                        <textarea id="verificationNotes" rows="3"></textarea>
+                    </div>
+                    <button type="submit" class="btn-primary">Update Status</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+    <script>
+        let currentFamilyId = null;
+
+        function showTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
+
+            document.getElementById(tabName + 'Tab').classList.add('active');
+            event.target.classList.add('active');
+
+            if (tabName === 'families') loadFamilies();
+            else if (tabName === 'children') loadChildren();
+            else if (tabName === 'applications') loadApplications();
+            else if (tabName === 'audit') loadAuditLog();
+        }
+
+        async function loadFamilies() {
+            try {
+                const response = await fetch('/api/admin/families');
+                const data = await response.json();
+
+                const familiesList = document.getElementById('familiesList');
+
+                if (data.families.length === 0) {
+                    familiesList.innerHTML = '<p class="info-text">No families registered yet.</p>';
+                    return;
+                }
+
+                familiesList.innerHTML = data.families.map(family => `
+          <div class="family-card">
+            <div class="family-header">
+              <div>
+                <h3>${family.primary_applicant_name || 'Profile Incomplete'}</h3>
+                <p class="email">${family.email}</p>
+              </div>
+              <span class="status-badge status-${(family.verification_status || 'draft').toLowerCase()}">
+                ${family.verification_status || 'DRAFT'}
+              </span>
+            </div>
+            <p><strong>Submitted:</strong> ${family.submitted_at ? new Date(family.submitted_at).toLocaleDateString() : 'Not yet'}</p>
+            <button onclick="viewFamily(${family.id})" class="btn-primary">Review</button>
+          </div>
+        `).join('');
+
+            } catch (error) {
+                showMessage('Error loading families', 'error');
+            }
+        }
+
+        async function viewFamily(userId) {
+            try {
+                const response = await fetch(`/api/admin/families/${userId}`);
+                const data = await response.json();
+
+                currentFamilyId = userId;
+
+                const details = `
+          <div class="detail-section">
+            <p><strong>Email:</strong> ${data.user.email}</p>
+            <p><strong>Registered:</strong> ${new Date(data.user.created_at).toLocaleDateString()}</p>
+          </div>
+          <div class="detail-section">
+            <h3>Profile Information</h3>
+            <p><strong>Name:</strong> ${data.profile.primary_applicant_name || 'Not provided'}</p>
+            <p><strong>Phone:</strong> ${data.profile.phone || 'Not provided'}</p>
+            <p><strong>Region:</strong> ${data.profile.region || 'Not provided'}</p>
+            <p><strong>Household Size:</strong> ${data.profile.household_size || 'Not provided'}</p>
+            <p><strong>Motivation:</strong> ${data.profile.motivation || 'Not provided'}</p>
+            <p><strong>Preferred Age Range:</strong> ${data.profile.preferred_age_min || '?'} - ${data.profile.preferred_age_max || '?'}</p>
+            <p><strong>Special Needs Support:</strong> ${data.profile.special_needs_ok ? 'Yes' : 'No'}</p>
+            ${data.profile.special_needs_details ? `<p><strong>Details:</strong> ${data.profile.special_needs_details}</p>` : ''}
+            <p><strong>Current Status:</strong> <span class="status-badge status-${data.profile.verification_status.toLowerCase()}">${data.profile.verification_status}</span></p>
+            ${data.profile.verification_notes ? `<p><strong>Previous Notes:</strong> ${data.profile.verification_notes}</p>` : ''}
+          </div>
+        `;
+
+                document.getElementById('familyDetails').innerHTML = details;
+                document.getElementById('verificationStatus').value = data.profile.verification_status;
+                document.getElementById('verificationNotes').value = data.profile.verification_notes || '';
+                document.getElementById('familyModal').style.display = 'block';
+
+            } catch (error) {
+                showMessage('Error loading family details', 'error');
+            }
+        }
+
+        function closeFamilyModal() {
+            document.getElementById('familyModal').style.display = 'none';
+            currentFamilyId = null;
+        }
+
+        async function handleVerification(event) {
+            event.preventDefault();
+
+            const status = document.getElementById('verificationStatus').value;
+            const notes = document.getElementById('verificationNotes').value;
+
+            try {
+                const response = await fetch(`/api/admin/families/${currentFamilyId}/verify`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        verification_status: status,
+                        verification_notes: notes
+                    })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    showMessage('Verification status updated successfully!', 'success');
+                    closeFamilyModal();
+                    loadFamilies();
+                } else {
+                    showMessage(data.error || 'Failed to update status', 'error');
+                }
+            } catch (error) {
+                showMessage('Error updating status', 'error');
+            }
+        }
+
+        function showCreateChildForm() {
+            document.getElementById('createChildForm').style.display = 'block';
+        }
+
+        function hideCreateChildForm() {
+            document.getElementById('createChildForm').style.display = 'none';
+            document.getElementById('createChildForm').querySelector('form').reset();
+        }
+
+        async function handleCreateChild(event) {
+            event.preventDefault();
+
+            const childData = {
+                display_name: document.getElementById('childName').value,
+                age: parseInt(document.getElementById('childAge').value),
+                region: document.getElementById('childRegion').value,
+                needs_tags: document.getElementById('childNeeds').value,
+                preferences: document.getElementById('childPreferences').value,
+                urgency: document.getElementById('childUrgency').value
+            };
+
+            try {
+                const response = await fetch('/api/admin/children', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(childData)
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    showMessage('Child profile created successfully!', 'success');
+                    hideCreateChildForm();
+                    loadChildren();
+                } else {
+                    showMessage(data.error || 'Failed to create profile', 'error');
+                }
+            } catch (error) {
+                showMessage('Error creating profile', 'error');
+            }
+        }
+
+        async function loadChildren() {
+            try {
+                const response = await fetch('/api/admin/children');
+                const data = await response.json();
+
+                const childrenList = document.getElementById('childrenList');
+
+                if (data.children.length === 0) {
+                    childrenList.innerHTML = '<p class="info-text">No child profiles yet.</p>';
+                    return;
+                }
+
+                childrenList.innerHTML = data.children.map(child => `
+          <div class="child-card">
+            <div class="child-header">
+              <h3>${child.display_name}, ${child.age} years old</h3>
+              <span class="urgency-${child.urgency.toLowerCase()}">${child.urgency}</span>
+            </div>
+            <p><strong>Region:</strong> ${child.region || 'Not specified'}</p>
+            <p><strong>Needs:</strong> ${child.needs_tags || 'None'}</p>
+            <p><strong>Preferences:</strong> ${child.preferences || 'None'}</p>
+            <p><strong>Created:</strong> ${new Date(child.created_at).toLocaleDateString()}</p>
+            <button onclick="deleteChild(${child.id}, '${child.display_name}')" class="btn-danger">Delete</button>
+          </div>
+        `).join('');
+
+            } catch (error) {
+                showMessage('Error loading children', 'error');
+            }
+        }
+
+        async function deleteChild(childId, childName) {
+            if (!confirm(`Delete profile for ${childName}? This cannot be undone.`)) {
+                return;
+            }
+
+            try {
+                const response = await fetch(`/api/admin/children/${childId}`, {
+                    method: 'DELETE'
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    showMessage('Child profile deleted', 'success');
+                    loadChildren();
+                } else {
+                    showMessage(data.error || 'Failed to delete profile', 'error');
+                }
+            } catch (error) {
+                showMessage('Error deleting profile', 'error');
+            }
+        }
+
+        async function loadApplications() {
+            try {
+                const response = await fetch('/api/admin/applications');
+                const data = await response.json();
+
+                const appsList = document.getElementById('applicationsList');
+
+                if (data.applications.length === 0) {
+                    appsList.innerHTML = '<p class="info-text">No applications yet.</p>';
+                    return;
+                }
+
+                appsList.innerHTML = data.applications.map(app => `
+          <div class="application-card">
+            <div class="app-header">
+              <div>
+                <h3>${app.primary_applicant_name} → ${app.child_name}, ${app.child_age}</h3>
+                <p class="email">${app.family_email}</p>
+              </div>
+              <span class="status-badge status-${app.status.toLowerCase()}">${app.status}</span>
+            </div>
+            <p><strong>Applied:</strong> ${new Date(app.created_at).toLocaleDateString()}</p>
+            ${app.admin_notes ? `<p><strong>Notes:</strong> ${app.admin_notes}</p>` : ''}
+            
+            <div class="app-actions">
+              <select id="appStatus${app.id}" class="status-select">
+                <option value="RECEIVED" ${app.status === 'RECEIVED' ? 'selected' : ''}>Received</option>
+                <option value="REVIEWING" ${app.status === 'REVIEWING' ? 'selected' : ''}>Reviewing</option>
+                <option value="APPROVED" ${app.status === 'APPROVED' ? 'selected' : ''}>Approved</option>
+                <option value="DECLINED" ${app.status === 'DECLINED' ? 'selected' : ''}>Declined</option>
+              </select>
+              <input type="text" id="appNotes${app.id}" placeholder="Add notes..." value="${app.admin_notes || ''}">
+              <button onclick="updateApplication(${app.id})" class="btn-primary">Update</button>
+            </div>
+          </div>
+        `).join('');
+
+            } catch (error) {
+                showMessage('Error loading applications', 'error');
+            }
+        }
+
+        async function updateApplication(appId) {
+            const status = document.getElementById(`appStatus${appId}`).value;
+            const notes = document.getElementById(`appNotes${appId}`).value;
+
+            try {
+                const response = await fetch(`/api/admin/applications/${appId}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status, admin_notes: notes })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    showMessage('Application updated successfully!', 'success');
+                    loadApplications();
+                } else {
+                    showMessage(data.error || 'Failed to update application', 'error');
+                }
+            } catch (error) {
+                showMessage('Error updating application', 'error');
+            }
+        }
+
+        async function loadAuditLog() {
+            try {
+                const response = await fetch('/api/admin/audit-logs');
+                const data = await response.json();
+
+                const auditList = document.getElementById('auditList');
+
+                if (data.logs.length === 0) {
+                    auditList.innerHTML = '<p class="info-text">No audit logs yet.</p>';
+                    return;
+                }
+
+                auditList.innerHTML = `
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Actor</th>
+                <th>Action</th>
+                <th>Entity</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${data.logs.map(log => `
+                <tr>
+                  <td>${new Date(log.created_at).toLocaleString()}</td>
+                  <td>${log.actor_email || 'System'}</td>
+                  <td>${log.action_type}</td>
+                  <td>${log.entity_type || '-'} ${log.entity_id || ''}</td>
+                  <td>${log.notes || '-'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+
+            } catch (error) {
+                showMessage('Error loading audit log', 'error');
+            }
+        }
+
+        // Close modal when clicking outside
+        window.onclick = function (event) {
+            const modal = document.getElementById('familyModal');
+            if (event.target === modal) {
+                closeFamilyModal();
+            }
+        }
+
+        // Initialize
+        checkAuth().then(user => {
+            if (user.role !== 'ADMIN') {
+                window.location.href = '/dashboard.html';
+                return;
+            }
+            document.getElementById('userEmail').textContent = user.email;
+            loadFamilies();
+        });
+    </script>
+</body>
+
+</html>

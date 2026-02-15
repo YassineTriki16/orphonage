@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Safe Adoption Platform</title>
+  <link rel="stylesheet" href="style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+</head>
+
+<body>
+  <div class="container">
+    <div class="auth-box">
+      <h1>🏡 Safe Adoption Platform</h1>
+      <p class="subtitle">Connecting children with loving families</p>
+
+      <div id="loginForm" class="form-section">
+        <h2>Login</h2>
+        <form onsubmit="handleLogin(event)">
+          <input type="email" id="loginEmail" placeholder="Email" required>
+          <input type="password" id="loginPassword" placeholder="Password" required>
+          <button type="submit" class="btn-primary">Login</button>
+        </form>
+        <p class="toggle-link">Don't have an account? <a href="#" onclick="showRegister()">Register as Family</a></p>
+      </div>
+
+      <div id="registerForm" class="form-section" style="display: none;">
+        <h2>Register as Family</h2>
+        <form onsubmit="handleRegister(event)">
+          <input type="email" id="registerEmail" placeholder="Email" required>
+          <input type="password" id="registerPassword" placeholder="Password (min 6 characters)" minlength="6" required>
+          <input type="password" id="registerConfirm" placeholder="Confirm Password" minlength="6" required>
+          <button type="submit" class="btn-primary">Register</button>
+        </form>
+        <p class="toggle-link">Already have an account? <a href="#" onclick="showLogin()">Login</a></p>
+      </div>
+
+      <div id="message" class="message"></div>
+
+      <div class="demo-credentials">
+        <h3>Demo Credentials</h3>
+        <div class="credentials-grid">
+          <div>
+            <strong>Admin:</strong><br>
+            admin@adoption.org / admin123
+          </div>
+          <div>
+            <strong>Verified Family:</strong><br>
+            johnson@email.com / family123
+          </div>
+          <div>
+            <strong>Pending Family:</strong><br>
+            martinez@email.com / family123
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function showMessage(msg, type = 'info') {
+      const messageEl = document.getElementById('message');
+      messageEl.textContent = msg;
+      messageEl.className = `message ${type}`;
+      setTimeout(() => {
+        messageEl.textContent = '';
+        messageEl.className = 'message';
+      }, 5000);
+    }
+
+    function showLogin() {
+      document.getElementById('loginForm').style.display = 'block';
+      document.getElementById('registerForm').style.display = 'none';
+    }
+
+    function showRegister() {
+      document.getElementById('loginForm').style.display = 'none';
+      document.getElementById('registerForm').style.display = 'block';
+    }
+
+    async function handleLogin(event) {
+      event.preventDefault();
+      const email = document.getElementById('loginEmail').value;
+      const password = document.getElementById('loginPassword').value;
+
+      try {
+        const response = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          showMessage('Login successful! Redirecting...', 'success');
+          setTimeout(() => {
+            if (data.user.role === 'ADMIN') {
+              window.location.href = '/admin.html';
+            } else {
+              window.location.href = '/dashboard.html';
+            }
+          }, 1000);
+        } else {
+          showMessage(data.error || 'Login failed', 'error');
+        }
+      } catch (error) {
+        showMessage('Connection error. Please try again.', 'error');
+      }
+    }
+
+    async function handleRegister(event) {
+      event.preventDefault();
+      const email = document.getElementById('registerEmail').value;
+      const password = document.getElementById('registerPassword').value;
+      const confirm = document.getElementById('registerConfirm').value;
+
+      if (password !== confirm) {
+        showMessage('Passwords do not match', 'error');
+        return;
+      }
+
+      try {
+        const response = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          showMessage('Registration successful! Please login.', 'success');
+          setTimeout(() => {
+            showLogin();
+            document.getElementById('loginEmail').value = email;
+          }, 1500);
+        } else {
+          showMessage(data.error || 'Registration failed', 'error');
+        }
+      } catch (error) {
+        showMessage('Connection error. Please try again.', 'error');
+      }
+    }
+  </script>
+</body>
+
+</html>

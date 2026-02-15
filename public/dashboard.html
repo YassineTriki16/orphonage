@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Family Dashboard - Adoption Platform</title>
+  <link rel="stylesheet" href="style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+</head>
+
+<body>
+  <div class="navbar">
+    <div class="nav-content">
+      <h1>🏡 Family Dashboard</h1>
+      <div>
+        <span id="userEmail"></span>
+        <button onclick="handleLogout()" class="btn-secondary">Logout</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="container">
+    <div id="message" class="message"></div>
+
+    <!-- Profile Section -->
+    <div class="card">
+      <h2>Your Profile</h2>
+      <div id="profileStatus" class="status-badge"></div>
+
+      <form id="profileForm" onsubmit="handleProfileSubmit(event)">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Primary Applicant Name *</label>
+            <input type="text" id="primaryName" required>
+          </div>
+          <div class="form-group">
+            <label>Phone</label>
+            <input type="tel" id="phone">
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Region</label>
+            <input type="text" id="region">
+          </div>
+          <div class="form-group">
+            <label>Household Size</label>
+            <input type="number" id="householdSize" min="1">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>Motivation Statement *</label>
+          <textarea id="motivation" rows="3" required></textarea>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label>Preferred Age Range (Min)</label>
+            <input type="number" id="ageMin" min="0" max="18">
+          </div>
+          <div class="form-group">
+            <label>Preferred Age Range (Max)</label>
+            <input type="number" id="ageMax" min="0" max="18">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label>
+            <input type="checkbox" id="specialNeedsOk">
+            Willing to support children with special needs
+          </label>
+        </div>
+
+        <div class="form-group" id="specialNeedsDetailsGroup" style="display: none;">
+          <label>Special Needs Details</label>
+          <textarea id="specialNeedsDetails" rows="2"></textarea>
+        </div>
+
+        <div class="button-group">
+          <button type="submit" class="btn-primary" id="saveProfileBtn">Save Profile</button>
+          <button type="button" class="btn-success" id="submitProfileBtn" onclick="handleSubmitForVerification()"
+            style="display: none;">Submit for Verification</button>
+        </div>
+      </form>
+
+      <div id="verificationNotes" class="verification-notes" style="display: none;">
+        <h3>Admin Notes:</h3>
+        <p id="notesContent"></p>
+      </div>
+    </div>
+
+    <!-- Matches Section (VERIFIED only) -->
+    <div id="matchesSection" class="card" style="display: none;">
+      <h2>Compatible Children</h2>
+      <p class="info-text">Based on your preferences and capabilities, here are children who may be a good match:</p>
+      <div id="matchesList"></div>
+    </div>
+
+    <!-- Applications Section -->
+    <div id="applicationsSection" class="card" style="display: none;">
+      <h2>Your Applications</h2>
+      <div id="applicationsList"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    let currentProfile = null;
+
+    async function loadProfile() {
+      try {
+        const response = await fetch('/api/family/profile');
+        if (!response.ok) {
+          if (response.status === 401) {
+            window.location.href = '/';
+            return;
+          }
+          throw new Error('Failed to load profile');
+        }
+
+        const data = await response.json();
+        currentProfile = data.profile;
+
+        // Populate form
+        document.getElementById('primaryName').value = currentProfile.primary_applicant_name || '';
+        document.getElementById('phone').value = currentProfile.phone || '';
+        document.getElementById('region').value = currentProfile.region || '';
+        document.getElementById('householdSize').value = currentProfile.household_size || '';
+        document.getElementById('motivation').value = currentProfile.motivation || '';
+        document.getElementById('ageMin').value = currentProfile.preferred_age_min || '';
+        document.getElementById('ageMax').value = currentProfile.preferred_age_max || '';
+        document.getElementById('specialNeedsOk').checked = currentProfile.special_needs_ok === 1;
+        document.getElementById('specialNeedsDetails').value = currentProfile.special_needs_details || '';
+
+        // Update status badge
+        const statusBadge = document.getElementById('profileStatus');
+        statusBadge.textContent = `Status: ${currentProfile.verification_status}`;
+        statusBadge.className = `status-badge status-${currentProfile.verification_status.toLowerCase()}`;
+
+        // Show/hide special needs details
+        document.getElementById('specialNeedsDetailsGroup').style.display =
+          currentProfile.special_needs_ok ? 'block' : 'none';
+
+        // Handle form editability
+        const isEditable = ['DRAFT', 'SUBMITTED'].includes(currentProfile.verification_status);
+        const formElements = document.querySelectorAll('#profileForm input, #profileForm textarea');
+        formElements.forEach(el => el.disabled = !isEditable);
+
+        document.getElementById('saveProfileBtn').style.display = isEditable ? 'inline-block' : 'none';
+        document.getElementById('submitProfileBtn').style.display =
+          currentProfile.verification_status === 'DRAFT' ? 'inline-block' : 'none';
+
+        // Show verification notes if any
+        if (currentProfile.verification_notes) {
+          document.getElementById('verificationNotes').style.display = 'block';
+          document.getElementById('notesContent').textContent = currentProfile.verification_notes;
+        }
+
+        // Load matches if verified
+        if (currentProfile.verification_status === 'VERIFIED') {
+          loadMatches();
+          loadApplications();
+        }
+
+      } catch (error) {
+        showMessage('Error loading profile: ' + error.message, 'error');
+      }
+    }
+
+    async function handleProfileSubmit(event) {
+      event.preventDefault();
+
+      const profileData = {
+        primary_applicant_name: document.getElementById('primaryName').value,
+        phone: document.getElementById('phone').value,
+        region: document.getElementById('region').value,
+        household_size: parseInt(document.getElementById('householdSize').value) || null,
+        motivation: document.getElementById('motivation').value,
+        preferred_age_min: parseInt(document.getElementById('ageMin').value) || null,
+        preferred_age_max: parseInt(document.getElementById('ageMax').value) || null,
+        special_needs_ok: document.getElementById('specialNeedsOk').checked,
+        special_needs_details: document.getElementById('specialNeedsDetails').value
+      };
+
+      try {
+        const response = await fetch('/api/family/profile', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(profileData)
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          showMessage('Profile saved successfully!', 'success');
+          loadProfile();
+        } else {
+          showMessage(data.error || 'Failed to save profile', 'error');
+        }
+      } catch (error) {
+        showMessage('Error saving profile', 'error');
+      }
+    }
+
+    async function handleSubmitForVerification() {
+      if (!confirm('Submit your profile for verification? You will not be able to edit it after submission.')) {
+        return;
+      }
+
+      try {
+        const response = await fetch('/api/family/profile/submit', {
+          method: 'POST'
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          showMessage('Profile submitted for verification! An admin will review it soon.', 'success');
+          loadProfile();
+        } else {
+          showMessage(data.error || 'Failed to submit profile', 'error');
+        }
+      } catch (error) {
+        showMessage('Error submitting profile', 'error');
+      }
+    }
+
+    async function loadMatches() {
+      try {
+        const response = await fetch('/api/family/matches');
+
+        if (!response.ok) {
+          return; // Not verified yet
+        }
+
+        const data = await response.json();
+
+        document.getElementById('matchesSection').style.display = 'block';
+        const matchesList = document.getElementById('matchesList');
+
+        if (data.matches.length === 0) {
+          matchesList.innerHTML = '<p class="info-text">No matches found at this time.</p>';
+          return;
+        }
+
+        matchesList.innerHTML = data.matches.map(match => `
+          <div class="match-card ${match.compatible ? '' : 'low-match'}">
+            <div class="match-header">
+              <h3>${match.child.display_name}, ${match.child.age} years old</h3>
+              <div class="match-score">Match: ${match.score}%</div>
+            </div>
+            <p><strong>Region:</strong> ${match.child.region || 'Not specified'}</p>
+            <p><strong>Needs:</strong> ${match.child.needs_tags || 'None specified'}</p>
+            <p><strong>Preferences:</strong> ${match.child.preferences || 'None specified'}</p>
+            <p><strong>Urgency:</strong> <span class="urgency-${match.child.urgency.toLowerCase()}">${match.child.urgency}</span></p>
+            <div class="match-reasons">
+              <strong>Match Reasons:</strong>
+              <ul>
+                ${match.reasons.map(reason => `<li>${reason}</li>`).join('')}
+              </ul>
+            </div>
+            <button onclick="applyForChild(${match.child.id}, '${match.child.display_name}')" class="btn-primary">
+              Apply for Adoption
+            </button>
+          </div>
+        `).join('');
+
+      } catch (error) {
+        console.error('Error loading matches:', error);
+      }
+    }
+
+    async function applyForChild(childId, childName) {
+      if (!confirm(`Submit adoption application for ${childName}?`)) {
+        return;
+      }
+
+      try {
+        const response = await fetch('/api/family/applications', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ child_id: childId })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+          showMessage('Application submitted successfully!', 'success');
+          loadApplications();
+        } else {
+          showMessage(data.error || 'Failed to submit application', 'error');
+        }
+      } catch (error) {
+        showMessage('Error submitting application', 'error');
+      }
+    }
+
+    async function loadApplications() {
+      try {
+        const response = await fetch('/api/family/applications');
+
+        if (!response.ok) return;
+
+        const data = await response.json();
+
+        if (data.applications.length > 0) {
+          document.getElementById('applicationsSection').style.display = 'block';
+          const appsList = document.getElementById('applicationsList');
+
+          appsList.innerHTML = data.applications.map(app => `
+            <div class="application-card">
+              <h3>${app.display_name}, ${app.age} years old</h3>
+              <p><strong>Region:</strong> ${app.region}</p>
+              <p><strong>Status:</strong> <span class="status-badge status-${app.status.toLowerCase()}">${app.status}</span></p>
+              <p><strong>Applied:</strong> ${new Date(app.created_at).toLocaleDateString()}</p>
+              ${app.admin_notes ? `<p><strong>Admin Notes:</strong> ${app.admin_notes}</p>` : ''}
+            </div>
+          `).join('');
+        }
+
+      } catch (error) {
+        console.error('Error loading applications:', error);
+      }
+    }
+
+    // Toggle special needs details visibility
+    document.getElementById('specialNeedsOk').addEventListener('change', function () {
+      document.getElementById('specialNeedsDetailsGroup').style.display =
+        this.checked ? 'block' : 'none';
+    });
+
+    // Initialize
+    checkAuth().then(user => {
+      if (user.role !== 'FAMILY') {
+        window.location.href = '/admin.html';
+        return;
+      }
+      document.getElementById('userEmail').textContent = user.email;
+      loadProfile();
+    });
+  </script>
+</body>
+
+</html>
